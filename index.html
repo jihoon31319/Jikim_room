@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<title>지김 회의실</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:#101712;color:#e8f1ea;font:18px/1.6 system-ui,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}
+[hidden]{display:none!important}
+.wrap{max-width:640px;height:100%;margin:auto;padding:10px 16px;display:flex;flex-direction:column;gap:8px}
+header{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:20px;margin:0}
+p{margin:0;font-size:14px;color:#a0b3a6}
+input,textarea,button{font:inherit;border-radius:12px;border:1px solid #2b3b30;background:#18221b;color:inherit;padding:10px 12px;min-width:0}
+button{background:#79d3a1;color:#08170e;font-weight:700}
+#login,#room{display:flex;flex-direction:column;gap:10px}
+#room{flex:1;min-height:0}
+#list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.m{background:#18221b;border:1px solid #2b3b30;border-radius:12px;padding:12px 14px;font-size:20px;white-space:pre-wrap;overflow-wrap:anywhere}
+.m.me{background:#223a2c}
+.m b{display:block;font-size:14px;color:#79d3a1}
+#send{display:flex;gap:8px;align-items:flex-end}
+#text{flex:1;font-size:19px;resize:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1>지김 회의실</h1><button id="out" hidden>나가기</button></header>
+<p id="status" role="status">연결 중이에요…</p>
+<form id="login" hidden>
+<input id="email" type="email" placeholder="이메일" autocomplete="username" required>
+<input id="pw" type="password" placeholder="비밀번호" autocomplete="current-password" required>
+<button>들어가기</button>
+</form>
+<section id="room" hidden>
+<div id="list"></div>
+<form id="send"><textarea id="text" rows="2" maxlength="2000" placeholder="메시지 입력" aria-label="메시지"></textarea><button>보내기</button></form>
+</section>
+</div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+firebase.initializeApp({
+  apiKey:"AIzaSyBlsODh5hfiMwdsgvYMIGUX_Or1Urj-zEI",
+  authDomain:"jikimroom.firebaseapp.com",
+  databaseURL:"https://jikimroom-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId:"jikimroom",
+  appId:"1:832584076357:web:c4033e36c5cee373e5e72c"
+});
+const $=id=>document.getElementById(id),auth=firebase.auth(),db=firebase.database();
+const say=t=>$("status").textContent=t;
+let me="",query=null;
+function add(snap){
+  const m=snap.val(),box=$("list"),stick=box.scrollHeight-box.scrollTop-box.clientHeight<80;
+  const d=document.createElement("div");d.className="m"+(m.who===me?" me":"");
+  const h=document.createElement("b");
+  h.textContent=m.who+" · "+new Date(m.at).toLocaleString("ko-KR",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
+  d.append(h,document.createTextNode(m.text));box.append(d);
+  if(stick||m.who===me)box.scrollTop=box.scrollHeight;
+}
+auth.onAuthStateChanged(async user=>{
+  if(query){query.off();query=null}
+  $("list").replaceChildren();me="";
+  $("login").hidden=!!user;$("out").hidden=!user;$("room").hidden=true;
+  if(!user){say("로그인해 주세요 😊");return}
+  try{
+    me=(await db.ref("members/"+user.uid).get()).val();
+    if(!me){say("참여자 등록이 필요해요. 내 UID: "+user.uid);return}
+    $("room").hidden=false;say(me+"(으)로 들어왔어요");
+    query=db.ref("room/messages").orderByChild("at").limitToLast(100);
+    query.on("child_added",add,()=>say("대화를 불러오지 못했어요. 보안 규칙을 확인해 주세요."));
+  }catch(e){say("연결하지 못했어요. 보안 규칙을 확인해 주세요.")}
+});
+$("login").onsubmit=async e=>{
+  e.preventDefault();say("확인 중이에요…");
+  try{await auth.signInWithEmailAndPassword($("email").value.trim(),$("pw").value);$("pw").value=""}
+  catch(err){say("로그인하지 못했어요 ("+err.code+")")}
+};
+$("out").onclick=()=>auth.signOut();
+$("send").onsubmit=async e=>{
+  e.preventDefault();const text=$("text").value.trim();if(!text)return;$("text").value="";
+  try{await db.ref("room/messages").push({who:me,text,at:Date.now()})}
+  catch(err){$("text").value=text;say("보내지 못했어요. 다시 눌러 주세요.")}
+};
+</script>
+</body>
+</html>
